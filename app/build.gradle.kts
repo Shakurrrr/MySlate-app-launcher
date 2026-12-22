@@ -1,7 +1,11 @@
-plugins {
+﻿plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val ks = java.util.Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -25,13 +29,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // ✅ SIGNING CONFIG (use your passwords)
+    // âœ… SIGNING CONFIG (use your passwords)
     signingConfigs {
         create("release") {
             storeFile = file("../myslates-release.jks")
-            storePassword = "Elpercy123"
+            storePassword = ks.getProperty("storePassword")
             keyAlias = "myslates"
-            keyPassword = "Elpercy123"
+            keyPassword = ks.getProperty("keyPassword")
         }
     }
 
@@ -42,7 +46,7 @@ android {
         }
     }
 
-    // ✅ Disable splits so you get 1 APK
+    // âœ… Disable splits so you get 1 APK
     splits {
         abi {
             isEnable = false
@@ -52,7 +56,7 @@ android {
         }
     }
 
-    // ✅ For AAB bundles (Play Store)
+    // âœ… For AAB bundles (Play Store)
     bundle {
         abi { enableSplit = false }
         density { enableSplit = false }
@@ -80,3 +84,4 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
 }
+

@@ -14,3 +14,15 @@
 .cxx
 local.properties
 .env
+
+# local, secret and build output
+node_modules/
+*.jks
+*.keystore
+hs_err_pid*.log
+.kotlin/
+app/debug/
+app/release/
+admin/.env*
+admin/serviceAccount*.json
+keystore.properties
