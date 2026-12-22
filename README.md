@@ -1,136 +1,96 @@
-﻿## MySlates App Launcher
+# MySlates App Launcher
 
-A custom Android launcher developed in Kotlin, purpose-built for corporate or educational tablets. MySlates Launcher offers a polished, One UI-inspired experience with curated access control, dynamic UI elements, and gesture-based navigationâ€”all while locking users into a controlled app environment.
+A custom Android launcher written in Kotlin for MySlates tablets. It keeps users inside a curated set of apps, with an admin-protected exit, and is being extended with remote lock support for financed tablets.
 
-ðŸš€ Features
-Modern Dock Layout
-A professionally styled bottom dock with custom-colored icons, tap animations, and visually consistent padding.
+## Features
 
-Minimalist Home Screen
-Displays large-format digital clock, date, and optional weather icon with a gradient background for visual clarity.
+- **Home screen:** large clock and date, plus a weather line (placeholder data for now).
+- **Dock:** up to 3 apps at the bottom. Apps can be dragged in and out.
+- **App drawer:** swipe up for a 2-column grid with search. Drag apps from the drawer to the dock.
+- **Side panels:** swipe right for the calendar (events stored on the device), swipe left for quick info (battery, storage, memory).
+- **App whitelist:** only approved apps are shown. Approved apps that are not installed open their Play Store page.
+- **Admin panel:** long-press the clock. Protected by a PIN or admin password (EncryptedSharedPreferences, PBKDF2) with a lockout after repeated wrong attempts.
+- **Kiosk behaviour:** immersive mode, registered as the HOME app, relaunches after boot, accessibility service (`ShadeBlockerService`).
 
-Swipe-Based Panels
+## Tech
 
-Swipe up to reveal whitelisted apps.
+| Item | Detail |
+|---|---|
+| Language | Kotlin, JDK 17 |
+| SDK | minSdk 26, targetSdk 35 |
+| UI | XML views (FrameLayout, LinearLayout), RecyclerView, GridView |
+| Storage | SharedPreferences, EncryptedSharedPreferences (androidx.security-crypto) |
+| Libraries | AppCompat, Material, RecyclerView, core-ktx, Compose BOM (declared), coroutines-play-services |
 
-Swipe left for Recent Apps panel.
+## Configuration
 
-Swipe right for Quick Tools (Settings, Wi-Fi toggle, etc.).
+- **Whitelist:** `featuredApps` and `allowedApps` in `MainActivity.kt`. The Play Store is always allowed.
+- **Dock apps:** `loadBottomBarApps()` in `MainActivity.kt`.
+- **Admin access:** long-press the clock. Until an admin password is set, a default PIN is hardcoded in `MainActivity.kt`. Set a password before any rollout.
 
-Swipe down for Search.
+## Project structure
 
-App Whitelisting
-Only approved apps are visible and accessible, suitable for enterprise or classroom lockdown environments.
+```
+MySlateapplauncher/
+  app/src/main/
+    AndroidManifest.xml
+    java/com/myslates/launcher/
+      MainActivity.kt                 launcher UI, drawer, dock, panels, admin panel
+      App.kt
+      LauncherDeviceAdminReceiver.kt  device admin receiver (used by the manifest)
+      MyDeviceAdminReceiver.kt        second receiver, check if still needed
+      ShadeBlockerService.kt          accessibility service
+      boot/BootReceiver.kt            starts the launcher after boot
+      security/PasswordStore.kt
+      ui/theme/                       admin login and change password screens, app preview adapter
+      data/                           icon cache and repository
+    res/xml/                          device_admin, device_admin_policies, acc_service_config
+  admin/                              Node scripts (set-pin.js), need serviceAccount.json (not in git)
+  keystore.properties                 signing passwords (not in git)
+```
 
-Animated Tap Effects
-All icons use selector-based scale animations for interactive feedback.
+## Build
 
-No Status Bar Clutter
-Clean interface optimized for focus and task simplicity.
+```
+./gradlew assembleDebug
+./gradlew assembleRelease
+```
 
-ðŸ§± Architecture
-Layer	Implementation
-Language	Kotlin
-UI	ConstraintLayout, LinearLayout, FrameLayout
-Gestures	GestureDetector.SimpleOnGestureListener
-App Logic	PackageManager for app discovery
-Animation	selector, scale, and layout transitions
-UI Assets	Custom ImageView icons using .png and VectorDrawables
+Release signing reads `keystore.properties` in the project root (not in git):
 
-âš™ï¸ Configuration
-âœ… Whitelisted Apps
-You can modify this list in MainActivity.kt:
+```
+storePassword=...
+keyPassword=...
+```
 
-kotlin
-Copy
-Edit
-private val allowedApps = listOf(
-    "com.ATS.MySlates.Parent",
-    "com.ATS.MySlates",
-    "com.ATS.MySlates.Teacher",
-    "com.adobe.reader",
-    "com.android.settings",
-    "com.android.dialer",
-    "com.google.android.apps.messaging",
-    "com.android.chrome",
-    "org.chromium.chrome"
-)
-Only these apps appear in the swipe-up drawer and can be launched from dock icons.
+The keystore file `myslates-release.jks` is also kept out of git.
 
-ðŸ§­ UI Layout Overview
-Section	Description
-Top Panel	Time, Date, Weather
-Center	Empty workspace (future widgets possible)
-Bottom Dock	Fixed icons: Call, Message, Browser, Settings
-Drawer Layer	Animated App Grid (Swipe Up)
-Side Panels	Left: Recent Apps Â· Right: Quick Tools
+## Tested on
 
-ðŸ—‚ Project Structure
-pgsql
-Copy
-Edit
-MySlatesAppLauncher/
-â”œâ”€â”€ app/
-â”‚   â”œâ”€â”€ src/main/java/com/myslates/launcher/
-â”‚   â”‚   â”œâ”€â”€ MainActivity.kt
-â”‚   â”‚   â”œâ”€â”€ AppAdapter.kt
-â”‚   â”‚   â”œâ”€â”€ AppObject.kt
-â”‚   â”œâ”€â”€ res/
-â”‚   â”‚   â”œâ”€â”€ layout/activity_main.xml
-â”‚   â”‚   â”œâ”€â”€ drawable/
-â”‚   â”‚   â”‚   â”œâ”€â”€ icon_call_bg.xml
-â”‚   â”‚   â”‚   â”œâ”€â”€ icon_message_bg.xml
-â”‚   â”‚   â”‚   â”œâ”€â”€ icon_browser_bg.xml
-â”‚   â”‚   â”‚   â”œâ”€â”€ icon_settings_bg.xml
-â”‚   â”‚   â”‚   â”œâ”€â”€ drag_handle.xml
-â”‚   â”‚   â”‚   â””â”€â”€ gradient_background.xml
-â”‚   â”‚   â””â”€â”€ mipmap/ or drawable-xxhdpi/ (custom icons)
-â”œâ”€â”€ AndroidManifest.xml
-â””â”€â”€ README.md
-ðŸ“¦ Dependencies
-âš ï¸ No third-party libraries used.
-Built entirely using native Android SDK components to ensure maximum stability, offline compatibility, and full control over launcher behavior.
+- S25 tablet, Android 10 (device owner testing in progress).
 
-ðŸ§ª Tested On
-Android 11 (API 30) â€“ Emulators & Samsung Tablets
-
-Android 12/13 â€“ Real devices
-
-Works well in kiosk/MDM-enforced environments
-
-ðŸ›¡ï¸ License
-This project is licensed under the MIT License.
-
-ðŸ‘¨â€ðŸ’» Author
-MySlates Engineering Team
-For inquiries or enterprise integrations, contact: support@myslates.com
-
----
-
-
-
-## ðŸ”„ Handover
+## Handover
 
 ### Current status
-- Launcher is working: home screen with clock and date, app drawer (swipe up), calendar panel (swipe right), quick info panel (swipe left), dock, drag and drop, and an admin panel (long-press the clock).
-- Registered as a HOME app. A device admin receiver, boot receiver and accessibility service (`ShadeBlockerService`) are declared in the manifest.
-- **Remote device lock for financed tablets is NOT implemented yet.** See below.
+- Launcher works: home screen, app drawer, dock, drag and drop, calendar and quick info panels, admin panel.
+- Registered as a HOME app. A device admin receiver, boot receiver and accessibility service are declared in the manifest.
+- **Remote device lock for financed tablets is NOT implemented yet.**
 
 ### Remote lock (in progress)
 Goal: lock a tablet remotely when an installment payment is missed, and unlock it once paid.
 
-**Decided approach:** make the launcher the **device owner**, then use `DevicePolicyManager` for lock task (kiosk) mode and restrictions. The backend (Django) controls a `locked` flag per device.
+**Decided approach:** make the launcher the device owner, then use `DevicePolicyManager` for lock task (kiosk) mode and restrictions. The backend (Django) controls a `locked` flag per device.
 
 **Still to build**
-- `startLockTask()` is never called, and the saved `kioskEnabled` flag isn't used anywhere yet.
+- `startLockTask()` is never called, and the saved `kioskEnabled` flag is not used yet.
 - Lock manager: `setLockTaskPackages`, and restrictions for safe boot, factory reset and adding users.
 - Full-screen "payment overdue" screen.
-- Networking: `INTERNET` permission, FCM push for instant lock/unlock, and a WorkManager check-in as fallback.
-- Offline grace period, so a tablet locks itself if it hasn't checked in for X days.
+- Networking: `INTERNET` permission, FCM push for instant lock/unlock, WorkManager check-in as fallback.
+- Offline grace period, so a tablet locks itself if it has not checked in for X days.
 - Backend `device_lock` model and endpoints, linked to the payment system.
 - Block the admin panel and Accessibility settings while a device is locked.
 
-**Limitation:** someone can wipe the tablet through recovery mode, which removes device owner and the lock. This can only be fixed at the manufacturing/supply side (pre-configured tablets, or zero-touch / Knox enrollment). Needs a decision from the business.
+**Limitation:** a tablet can be wiped through recovery mode, which removes device owner and the lock. This can only be fixed on the manufacturing/supply side (pre-configured tablets, or zero-touch / Knox enrollment). Needs a decision from the business.
 
 ### Testing device owner on a tablet
 1. Factory reset the tablet. Finish setup **without** adding a Google account.
@@ -138,25 +98,31 @@ Goal: lock a tablet remotely when an installment payment is missed, and unlock i
 3. `adb install app-debug.apk`
 4. `adb shell dpm set-device-owner com.myslates.launcher/.LauncherDeviceAdminReceiver`
 
-Use a **debug build with `android:testOnly="true"`** while testing. A release build set as device owner can't be removed over ADB, and the tablet can get stuck. Don't enable `DISALLOW_DEBUGGING_FEATURES` until testing is done.
+Use a **debug build with `android:testOnly="true"`** while testing. A release build set as device owner cannot be removed over ADB, and the tablet can get stuck. Do not enable `DISALLOW_DEBUGGING_FEATURES` until testing is done.
 
 Test unit so far: S25 tablet, Android 10, locked bootloader (OEM unlocking disabled). The QR provisioning screen (6 taps) did not appear on it.
 
-### Configuration
-- App whitelist: `featuredApps` and `allowedApps` in `MainActivity.kt`.
-- Dock apps: `loadBottomBarApps()` in `MainActivity.kt`.
-- Admin panel: long-press the clock. A default PIN is hardcoded in `MainActivity.kt` until an admin password is set. **Change this before any production rollout.**
-
-### Build and release
-- `minSdk 26`, `targetSdk 35`, Kotlin, JDK 17.
-- Release signing uses `myslates-release.jks`. **Keystore and passwords are shared outside this repo. Do not commit them.**
+### Handed over outside git
+- `myslates-release.jks` and the passwords in `keystore.properties`.
+- `admin/serviceAccount.json` (Firebase admin key).
 
 ### Known issues and risks
-- Signing passwords are no longer in source: they live in `keystore.properties` (not in git). Rotate them anyway, since the old one is in git history. `admin/serviceAccount.json` (Firebase admin key) is also handed over outside git.
+- Signing passwords are no longer in source, but the old one is in git history. Rotate it.
 - The default admin PIN is hardcoded.
 - `loadApps()` runs on every `onResume()`, which is wasteful.
 - The weather display shows random values, not real data.
-- `wipe-data` is declared in `device_admin.xml` and isn't needed. Trim the policies to `force-lock`.
+- `wipe-data` is declared in the device admin policies and is not needed. Trim to `force-lock`.
+- Two device admin receivers exist (`LauncherDeviceAdminReceiver`, `MyDeviceAdminReceiver`). Keep the one the manifest uses and delete the other.
 
+### Contacts
+- Product owner: [name]
+- Backend: [name]
+- Questions about the launcher: [name / email]
 
+## License
 
+MIT License.
+
+## Contact
+
+support@myslates.com
