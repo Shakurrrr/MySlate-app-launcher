@@ -10,6 +10,18 @@
         <package android:name="com.ATS.MySlates.Teacher"/>
         <package android:name="com.asataura.myslates_kids"/>
         <package android:name="com.adobe.reader"/>
+        <package android:name="com.sencatech.typingpractice"/>
+        <package android:name="com.sencatech.learninganimals"/>
+        <package android:name="com.sencatech.learningclothes"/>
+        <package android:name="com.sencatech.learningfruits"/>
+        <package android:name="com.sencatech.learningsportsgoods"/>
+        <package android:name="com.sencatech.learningnotes"/>
+        <package android:name="com.sencatech.learningtransportation"/>
+        <package android:name="com.sencatech.learningvegetables"/>
+        <package android:name="com.sencatech.howmanysquirrels"/>
+        <package android:name="com.sencatech.gatherfruit"/>
+        <package android:name="com.sencatech.countingfish"/>
+        <package android:name="com.sencatech.iwawa.iwawadraw"/>
         <package android:name="com.android.vending"/>
 
         <intent>
