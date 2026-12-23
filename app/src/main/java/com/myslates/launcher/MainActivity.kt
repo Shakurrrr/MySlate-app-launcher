@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
-import android.util.Base64
 import android.util.Log
 import android.view.*
 import android.view.WindowInsets
@@ -27,109 +26,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.ShapeAppearanceModel
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.*
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
-import kotlin.math.min
 import android.net.Uri
 import com.myslates.launcher.data.IconCache
 import com.myslates.launcher.data.IconRepository
 import com.myslates.launcher.ui.theme.AppPreviewAdapter
 import com.myslates.launcher.data.PreviewApp
-
-// NOTE: Using the in-file PasswordStore (no import of com.myslates.launcher.security.PasswordStore)
-
-private object PasswordStore {
-    private const val PREFS = "prefs_encrypted"
-    private const val KEY_HASH = "pw_hash"
-    private const val KEY_SALT = "pw_salt"
-    private const val KEY_ITER = "pw_iter"
-    private const val KEY_FAILS = "failed_attempts"
-    private const val KEY_LOCK_UNTIL = "lock_until_epoch_ms"
-    private const val DEFAULT_ITERS = 120_000
-    /** Backoff starts after this many consecutive failures (used by UI) */
-    const val MAX_BEFORE_BACKOFF = 5
-
-    private fun prefs(ctx: android.content.Context): android.content.SharedPreferences {
-        val masterKey = MasterKey.Builder(ctx)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            ctx,
-            PREFS,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
-    fun hasPassword(ctx: android.content.Context): Boolean =
-        prefs(ctx).contains(KEY_HASH)
-
-    fun setPassword(ctx: android.content.Context, newPassword: CharArray, iterations: Int = DEFAULT_ITERS) {
-        val salt = SecureRandom().generateSeed(32)
-        val hash = pbkdf2(newPassword, salt, iterations)
-        prefs(ctx).edit()
-            .putString(KEY_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
-            .putString(KEY_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putInt(KEY_ITER, iterations)
-            .apply()
-        newPassword.fill('\u0000')
-        resetThrottle(ctx)
-    }
-
-    fun verify(ctx: android.content.Context, password: CharArray): Boolean {
-        val p = prefs(ctx)
-        val hashB64 = p.getString(KEY_HASH, null) ?: return false
-        val saltB64 = p.getString(KEY_SALT, null) ?: return false
-        val iters = p.getInt(KEY_ITER, DEFAULT_ITERS)
-        val calc = pbkdf2(password, Base64.decode(saltB64, Base64.NO_WRAP), iters)
-        val ok = MessageDigest.isEqual(calc, Base64.decode(hashB64, Base64.NO_WRAP))
-        if (ok) resetThrottle(ctx) else recordFailure(ctx)
-        password.fill('\u0000')
-        return ok
-    }
-
-    fun isLocked(ctx: android.content.Context, now: Long = System.currentTimeMillis()): Boolean =
-        prefs(ctx).getLong(KEY_LOCK_UNTIL, 0L) > now
-
-    fun remainingLockMs(ctx: android.content.Context, now: Long = System.currentTimeMillis()): Long =
-        (prefs(ctx).getLong(KEY_LOCK_UNTIL, 0L) - now).coerceAtLeast(0L)
-
-    /** Expose current failed attempt count (used by UI) */
-    fun failedAttempts(ctx: android.content.Context): Int =
-        prefs(ctx).getInt(KEY_FAILS, 0)
-
-    private fun recordFailure(ctx: android.content.Context) {
-        val p = prefs(ctx)
-        val fails = p.getInt(KEY_FAILS, 0) + 1
-        val backoffSec = if (fails < MAX_BEFORE_BACKOFF) 0 else min(600, 30 shl (fails - MAX_BEFORE_BACKOFF))
-        p.edit()
-            .putInt(KEY_FAILS, fails)
-            .putLong(KEY_LOCK_UNTIL, if (backoffSec == 0) 0L else System.currentTimeMillis() + backoffSec * 1000L)
-            .apply()
-    }
-
-    private fun resetThrottle(ctx: android.content.Context) {
-        prefs(ctx).edit()
-            .putInt(KEY_FAILS, 0)
-            .putLong(KEY_LOCK_UNTIL, 0)
-            .apply()
-    }
-
-    private fun pbkdf2(password: CharArray, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(password, salt, iterations, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-    }
-}
+import com.myslates.launcher.security.PasswordStore
 
 private object PasswordPolicy {
     fun strongEnough(pw: String): Boolean = pw.length >= 6
@@ -173,8 +80,6 @@ class MainActivity : AppCompatActivity() {
     private var calMonth: Calendar = Calendar.getInstance()
 
     private val homePackages = mutableSetOf<String>()
-
-    private val PARENTAL_PIN = "123456"
 
     private val PREFS by lazy { getSharedPreferences("launcher_prefs", MODE_PRIVATE) }
 
@@ -316,13 +221,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Locked. Try again in ${seconds}s.", Toast.LENGTH_SHORT).show()
             return false
         }
-        return if (PasswordStore.hasPassword(this)) {
-            PasswordStore.verify(this, input.toCharArray())
-        } else {
-            val ok = input == PARENTAL_PIN
-            if (!ok) Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()
-            ok
+        if (!PasswordStore.hasPassword(this)) {
+            return false
         }
+        return PasswordStore.verify(this, input.toCharArray())
     }
 
     private fun showAdminPanel() {
@@ -351,7 +253,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showChangePasswordDialog() {
+    private fun showChangePasswordDialog(onSuccess: (() -> Unit)? = null) {
+        val hasExisting = PasswordStore.hasPassword(this)
         val scroll = ScrollView(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -363,7 +266,7 @@ class MainActivity : AppCompatActivity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             hint = "Current password"
             maxLines = 1
-            visibility = if (PasswordStore.hasPassword(this@MainActivity)) View.VISIBLE else View.GONE
+            visibility = if (hasExisting) View.VISIBLE else View.GONE
         }
         val newInput = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -390,7 +293,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(error)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Change Admin Password")
+            .setTitle(if (hasExisting) "Change Admin Password" else "Set admin password")
             .setView(scroll)
             .setPositiveButton("Save", null)
             .setNegativeButton("Cancel", null)
@@ -405,7 +308,6 @@ class MainActivity : AppCompatActivity() {
                     error.text = "Too many attempts. Try later."
                     return@setOnClickListener
                 }
-                val hasExisting = PasswordStore.hasPassword(this)
                 val cur = currentInput.text.toString()
                 val newPw = newInput.text.toString()
                 val conf = confirmInput.text.toString()
@@ -427,8 +329,13 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 PasswordStore.setPassword(this, newPw.toCharArray())
-                Toast.makeText(this, "Admin password changed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    if (hasExisting) "Admin password changed" else "Admin password set",
+                    Toast.LENGTH_SHORT
+                ).show()
                 dialog.dismiss()
+                onSuccess?.invoke()
             }
         }
 
@@ -1399,6 +1306,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPinDialog(onSuccess: () -> Unit) {
+        if (!PasswordStore.hasPassword(this)) {
+            showChangePasswordDialog(onSuccess)
+            return
+        }
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(4))
@@ -1406,7 +1318,7 @@ class MainActivity : AppCompatActivity() {
 
         val input = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = if (PasswordStore.hasPassword(this@MainActivity)) "Enter admin password" else "Enter 6-digit PIN"
+            hint = "Enter admin password"
             maxLines = 1
         }
         val helper = TextView(this).apply {
@@ -1427,7 +1339,7 @@ class MainActivity : AppCompatActivity() {
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Admin Access")
-            .setMessage(if (PasswordStore.hasPassword(this)) "Enter password to proceed" else "Enter PIN to proceed")
+            .setMessage("Enter password to proceed")
             .setView(container)
             .setPositiveButton("OK", null)
             .setNegativeButton("Cancel", null)
@@ -1456,11 +1368,7 @@ class MainActivity : AppCompatActivity() {
             ok.setOnClickListener {
                 if (PasswordStore.isLocked(this)) return@setOnClickListener
                 val entered = input.text.toString()
-                val okAuth = if (PasswordStore.hasPassword(this)) {
-                    PasswordStore.verify(this, entered.toCharArray())
-                } else {
-                    entered == PARENTAL_PIN
-                }
+                val okAuth = PasswordStore.verify(this, entered.toCharArray())
                 if (okAuth) {
                     dialog.dismiss()
                     onSuccess()
