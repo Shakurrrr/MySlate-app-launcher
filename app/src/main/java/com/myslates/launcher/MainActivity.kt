@@ -154,6 +154,28 @@ class MainActivity : AppCompatActivity() {
         get() = FIRST_RUN_PREFS.getBoolean("asked_default_launcher_once", false)
         set(v) { FIRST_RUN_PREFS.edit().putBoolean("asked_default_launcher_once", v).apply() }
 
+    private val DOCK_PACKAGES_KEY = "dock_packages"
+    private val DEFAULT_DOCK_APPS = listOf(
+        "com.ATS.MySlates",
+        "com.adobe.reader"
+    )
+    private var cachedInstalledAllowedPackages: Set<String> = emptySet()
+    private val iconCacheExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private val packageChangeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            ) {
+                return
+            }
+            val pkg = intent.data?.schemeSpecificPart ?: return
+            if (allowedApps.contains(pkg)) {
+                refreshAppsList()
+            }
+        }
+    }
+
     private val sysDialogsReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS) {
@@ -929,7 +951,10 @@ class MainActivity : AppCompatActivity() {
                     isDragging = false
                     hideDragFeedback()
                     if (event.result && dragData?.source == DragData.Source.DOCK) {
-                        dragData.sourceView?.let { bottomBar.removeView(it) }
+                        dragData.sourceView?.let {
+                            bottomBar.removeView(it)
+                            saveCurrentDock()
+                        }
                     }
                     if (!event.result && dragData?.isFromHomeScreen == true && dragData.originalPosition >= 0) {
                         putAppAt(dragData.originalPosition, dragData.app)
@@ -969,6 +994,7 @@ class MainActivity : AppCompatActivity() {
                     )
                     newAppView.tag = dragData.app.packageName
                     bottomBar.addView(newAppView)
+                    saveCurrentDock()
 
                     if (dragData.isFromHomeScreen && dragData.originalPosition >= 0) {
                         clearSlot(dragData.originalPosition)
@@ -1114,6 +1140,22 @@ class MainActivity : AppCompatActivity() {
     // ---------- APPS / DRAWER / DOCK ----------
 
     private fun loadApps() {
+        refreshAppsList()
+        setupSearchInput()
+        loadBottomBarApps()
+    }
+
+    private fun getInstalledAllowedPackages(): Set<String> {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        return packageManager.queryIntentActivities(launcherIntent, 0)
+            .map { it.activityInfo.applicationInfo.packageName }
+            .filter { allowedApps.contains(it) }
+            .toSet()
+    }
+
+    private fun refreshAppsList() {
         val pm = packageManager
 
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -1127,10 +1169,24 @@ class MainActivity : AppCompatActivity() {
             .map { appInfo ->
                 val label = pm.getApplicationLabel(appInfo).toString()
                 val icon = pm.getApplicationIcon(appInfo)
-                iconRepository.cacheInstalledIcon(appInfo.packageName, icon)
                 AppObject(label, icon, appInfo.packageName)
             }
             .toMutableList()
+
+        cachedInstalledAllowedPackages = installedLauncherApps.map { it.packageName }.toSet()
+
+        val iconsToCache = installedLauncherApps.map { app ->
+            app.packageName to (app.icon.constantState?.newDrawable()?.mutate() ?: app.icon)
+        }
+        iconCacheExecutor.execute {
+            iconsToCache.forEach { (pkg, icon) ->
+                try {
+                    iconRepository.cacheInstalledIcon(pkg, icon)
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "Failed to cache icon for $pkg", e)
+                }
+            }
+        }
 
         featuredApps.forEach { featured ->
             val alreadyPresent = installedLauncherApps.any { it.packageName == featured.packageName }
@@ -1148,27 +1204,39 @@ class MainActivity : AppCompatActivity() {
 
         allFilteredApps = installedLauncherApps.sortedBy { it.label.lowercase(Locale.getDefault()) }
 
-        adapter = AppAdapter(
-            context = this,
-            apps = allFilteredApps,
-            onAppClick = { app -> launchApp(app.packageName) },
-            onAppDrag = { app -> handleDrawerAppDrag(app) }
-        )
-        appGridView.numColumns = 2
-        appGridView.adapter = adapter
+        val query = searchInput.text?.toString().orEmpty()
+        val filtered = if (query.isEmpty()) {
+            allFilteredApps
+        } else {
+            allFilteredApps.filter { it.label.contains(query, ignoreCase = true) }
+        }
 
+        if (::adapter.isInitialized) {
+            adapter.updateData(filtered)
+        } else {
+            adapter = AppAdapter(
+                context = this,
+                apps = filtered,
+                onAppClick = { app -> launchApp(app.packageName) },
+                onAppDrag = { app -> handleDrawerAppDrag(app) }
+            )
+            appGridView.numColumns = 2
+            appGridView.adapter = adapter
+        }
+    }
+
+    private fun setupSearchInput() {
         searchInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) {}
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!::adapter.isInitialized) return
                 val filtered = allFilteredApps.filter {
                     it.label.contains(s.toString(), ignoreCase = true)
                 }
                 adapter.updateData(filtered)
             }
         })
-
-        loadBottomBarApps()
     }
 
     private fun handleDrawerAppDrag(app: AppObject) {
@@ -1178,12 +1246,36 @@ class MainActivity : AppCompatActivity() {
         appGridView.startDragAndDrop(clipData, shadow, dragData, View.DRAG_FLAG_GLOBAL)
     }
 
+    private fun loadDockPackages(): List<String> {
+        if (!PREFS.contains(DOCK_PACKAGES_KEY)) {
+            saveDockPackages(DEFAULT_DOCK_APPS)
+            return DEFAULT_DOCK_APPS
+        }
+        val raw = PREFS.getString(DOCK_PACKAGES_KEY, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            List(arr.length()) { i -> arr.getString(i) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveDockPackages(packages: List<String>) {
+        PREFS.edit()
+            .putString(DOCK_PACKAGES_KEY, org.json.JSONArray(packages).toString())
+            .apply()
+    }
+
+    private fun saveCurrentDock() {
+        val packages = (0 until bottomBar.childCount).mapNotNull {
+            bottomBar.getChildAt(it).tag as? String
+        }
+        saveDockPackages(packages)
+    }
+
     private fun loadBottomBarApps() {
         bottomBar.removeAllViews()
-        val bottomApps = listOf(
-            "com.ATS.MySlates",
-            "com.adobe.reader"
-        )
+        val bottomApps = loadDockPackages()
         bottomApps.take(DOCK_MAX).forEach { packageName ->
             try {
                 val pm = packageManager
@@ -1758,7 +1850,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         enterImmersive()
-        loadApps()
+        if (getInstalledAllowedPackages() != cachedInstalledAllowedPackages) {
+            refreshAppsList()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1769,6 +1863,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
+        iconCacheExecutor.shutdownNow()
     }
 
     override fun onUserLeaveHint() {
@@ -1779,11 +1874,20 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(sysDialogsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(packageChangeReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(sysDialogsReceiver, filter)
+            @Suppress("DEPRECATION")
+            registerReceiver(packageChangeReceiver, pkgFilter)
         }
         showDefaultLauncherSnackbarIfNeeded()
     }
@@ -1799,6 +1903,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(homeIntent)
         }
         try { unregisterReceiver(sysDialogsReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(packageChangeReceiver) } catch (_: Exception) {}
         super.onStop()
     }
 
