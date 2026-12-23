@@ -975,7 +975,7 @@ class MainActivity : AppCompatActivity() {
                     bottomBar.animate().alpha(1f).setDuration(150).start()
                     if (dragData == null) return@setOnDragListener false
 
-                    if (bottomBar.childCount >= 3) {
+                    if (bottomBar.childCount >= DOCK_MAX) {
                         Toast.makeText(this, "Dock is full", Toast.LENGTH_SHORT).show()
                         return@setOnDragListener false
                     }
