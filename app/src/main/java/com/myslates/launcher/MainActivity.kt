@@ -34,8 +34,6 @@ import java.util.*
 import android.net.Uri
 import com.myslates.launcher.data.IconCache
 import com.myslates.launcher.data.IconRepository
-import com.myslates.launcher.ui.theme.AppPreviewAdapter
-import com.myslates.launcher.data.PreviewApp
 import com.myslates.launcher.security.PasswordStore
 
 private object PasswordPolicy {
@@ -66,7 +64,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomBar: LinearLayout
     private lateinit var removeAppZone: View
     private lateinit var pageIndicator: LinearLayout
-    private lateinit var appPreviewAdapter: AppPreviewAdapter
     private lateinit var iconCache: IconCache
     private lateinit var iconRepository: IconRepository
 
