@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageIndicator: LinearLayout
     private lateinit var iconCache: IconCache
     private lateinit var iconRepository: IconRepository
+    private var activeDialog: AlertDialog? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var isDrawerOpen = false
@@ -134,6 +135,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openStoreOrFallback(packageName: String, storeUrl: String) {
+        if (DeviceLockManager.isLocked(this)) return
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(storeUrl)))
         } catch (_: Exception) {
@@ -215,9 +217,11 @@ class MainActivity : AppCompatActivity() {
         // Only the bottom dock (loadBottomBarApps) shows apps on the home screen.
         homeGridRecyclerView.visibility = View.GONE
 
-        if (!isDefaultLauncher() && !askedDefaultLauncherOnce) {
+        if (!isDefaultLauncher() && !askedDefaultLauncherOnce && !DeviceLockManager.isLocked(this)) {
             showDefaultLauncherPrompt()
         }
+
+        applyLockState()
     }
 
     private fun isLockTaskModeRunning(): Boolean {
@@ -246,10 +250,54 @@ class MainActivity : AppCompatActivity() {
         return PasswordStore.verify(this, input.toCharArray())
     }
 
+    private fun applyLockState() {
+        if (DeviceLockManager.isLocked(this)) {
+            activeDialog?.dismiss()
+            activeDialog = null
+            isDrawerOpen = false
+            isPanelOpen = false
+            searchInput.clearFocus()
+            LockOverlay.show(rootLayout)
+
+            if (DeviceLockManager.isDeviceOwner(this)) {
+                if (!isLockTaskModeRunning()) {
+                    try {
+                        startLockTask()
+                    } catch (t: Throwable) {
+                        Log.e("MainActivity", "Failed to start lock task mode", t)
+                    }
+                }
+            } else {
+                Log.w("MainActivity", "Device is locked but app is not device owner; showing overlay only")
+            }
+        } else {
+            if (LockOverlay.isShowing(rootLayout)) {
+                LockOverlay.hide(rootLayout) {
+                    findViewById<View>(R.id.wallpaper_image).visibility = View.VISIBLE
+                    homeContainer.visibility = View.VISIBLE
+                    bottomBar.visibility = View.VISIBLE
+                    appDrawer.visibility = View.VISIBLE
+                    appDrawer.post { appDrawer.translationY = appDrawer.height.toFloat() }
+                    blurOverlay.visibility = View.GONE
+                    removeAppZone.visibility = View.GONE
+                    leftPanel.visibility = View.GONE
+                    rightPanel.visibility = View.GONE
+                    homeGridRecyclerView.visibility = View.GONE
+                    isDrawerOpen = false
+                    isPanelOpen = false
+                }
+            }
+            if (isLockTaskModeRunning()) {
+                disableKioskModeIfActive()
+            }
+        }
+    }
+
     private fun showAdminPanel() {
+        if (DeviceLockManager.isLocked(this)) return
         showPinDialog {
             val options = arrayOf("Accessibility settings", "Change Admin Password")
-            AlertDialog.Builder(this)
+            activeDialog = AlertDialog.Builder(this)
                 .setTitle("Admin Panel")
                 .setItems(options) { _, which ->
                     when (which) {
@@ -263,6 +311,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAccessibilitySettings() {
+        if (DeviceLockManager.isLocked(this)) return
         try {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -358,6 +407,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        activeDialog = dialog
         dialog.show()
     }
 
@@ -475,6 +525,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         val gestureListener = View.OnTouchListener { _, event ->
+            if (DeviceLockManager.isLocked(this)) return@OnTouchListener true
             gestureDetector.onTouchEvent(event)
             isPanelOpen
         }
@@ -519,6 +570,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun slideUpDrawer() {
+        if (DeviceLockManager.isLocked(this)) return
         if (!isFinishing && !isDestroyed) {
             appDrawer.animate()
                 .translationY(0f)
@@ -550,7 +602,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLeftPanel() {
-        if (isPanelOpen) return
+        if (DeviceLockManager.isLocked(this) || isPanelOpen) return
         isPanelOpen = true
         setupCalendarPanel()
         rightPanel.visibility = View.GONE
@@ -567,7 +619,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRightPanel() {
-        if (isPanelOpen) return
+        if (DeviceLockManager.isLocked(this) || isPanelOpen) return
         isPanelOpen = true
         setupInterestingPanel()
         leftPanel.visibility = View.GONE
@@ -919,6 +971,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupDragAndDrop() {
         rootLayout.setOnDragListener { _, event ->
+            if (DeviceLockManager.isLocked(this)) return@setOnDragListener false
             val dragData = event.localState as? DragData
             when (event.action) {
                 DragEvent.ACTION_DRAG_STARTED -> {
@@ -963,6 +1016,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bottomBar.setOnDragListener { _, event ->
+            if (DeviceLockManager.isLocked(this)) return@setOnDragListener false
             val dragData = event.localState as? DragData
             when (event.action) {
                 DragEvent.ACTION_DRAG_STARTED -> true
@@ -1071,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startHomeAppDrag(app: AppObject, position: Int) {
+        if (DeviceLockManager.isLocked(this)) return
         val clipData = ClipData.newPlainText("home_app", "${app.packageName}|$position")
         val dragData = DragData(
             app = app,
@@ -1237,6 +1292,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleDrawerAppDrag(app: AppObject) {
+        if (DeviceLockManager.isLocked(this)) return
         val clipData = ClipData.newPlainText("drawer_app", app.packageName)
         val dragData = DragData(app, -1, false, DragData.Source.DRAWER)
         val shadow = View.DragShadowBuilder(createDragShadow(app))
@@ -1325,6 +1381,7 @@ class MainActivity : AppCompatActivity() {
         appView.addView(labelView)
 
         appView.setOnClickListener {
+            if (DeviceLockManager.isLocked(this)) return@setOnClickListener
             if (packageName == "com.android.settings") {
                 showPinDialog { launchApp(packageName) }
             } else {
@@ -1333,6 +1390,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         appView.setOnLongClickListener {
+            if (DeviceLockManager.isLocked(this)) return@setOnLongClickListener true
             val app = AppObject(label, icon, packageName)
             val clipData = ClipData.newPlainText("bottom_app", packageName)
             val dragData = DragData(app, -1, false, DragData.Source.DOCK, sourceView = appView)
@@ -1363,6 +1421,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchApp(packageName: String) {
+        if (DeviceLockManager.isLocked(this)) return
         try {
             if (packageName == "com.android.settings") {
                 showPinDialog {
@@ -1395,6 +1454,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPinDialog(onSuccess: () -> Unit) {
+        if (DeviceLockManager.isLocked(this)) return
         if (!PasswordStore.hasPassword(this)) {
             showChangePasswordDialog(onSuccess)
             return
@@ -1488,14 +1548,19 @@ class MainActivity : AppCompatActivity() {
             }
             handler.post(ticker!!)
         }
-        dialog.setOnDismissListener { ticker?.let { handler.removeCallbacks(it) } }
+        dialog.setOnDismissListener {
+            ticker?.let { handler.removeCallbacks(it) }
+            if (activeDialog === dialog) activeDialog = null
+        }
 
+        activeDialog = dialog
         dialog.show()
     }
 
     // ---------- Default Launcher ----------
 
     private fun openDefaultAppsSettings() {
+        if (DeviceLockManager.isLocked(this)) return
         val tries = mutableListOf<Intent>()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1767,6 +1832,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun promptSetAsDefaultLauncher() {
+        if (DeviceLockManager.isLocked(this)) return
         val intents = mutableListOf(
             Intent(Settings.ACTION_HOME_SETTINGS),
             Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
@@ -1781,7 +1847,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDefaultLauncherSnackbarIfNeeded() {
-        if (isDefaultLauncher()) return
+        if (DeviceLockManager.isLocked(this) || isDefaultLauncher()) return
         val anchor = findViewById<View>(android.R.id.content)
         try {
             com.google.android.material.snackbar.Snackbar
@@ -1833,6 +1899,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- Lifecycle ----------
 
     override fun onBackPressed() {
+        if (DeviceLockManager.isLocked(this)) return
         when {
             isDrawerOpen -> slideDownDrawer()
             isPanelOpen -> hidePanels()
@@ -1844,10 +1911,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        enterImmersive()
+        applyLockState()
+    }
+
     override fun onResume() {
         super.onResume()
         enterImmersive()
-        if (getInstalledAllowedPackages() != cachedInstalledAllowedPackages) {
+        applyLockState()
+        if (!DeviceLockManager.isLocked(this) && getInstalledAllowedPackages() != cachedInstalledAllowedPackages) {
             refreshAppsList()
         }
     }
