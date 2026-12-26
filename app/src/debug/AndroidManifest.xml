@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application android:testOnly="true">
+        <receiver
+            android:name=".DebugLockReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.myslates.launcher.DEBUG_LOCK" />
+                <action android:name="com.myslates.launcher.DEBUG_UNLOCK" />
+                <action android:name="com.myslates.launcher.DEBUG_CLEAR_OWNER" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>
