@@ -5,18 +5,20 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.util.Log
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        val dpm = getSystemService(DevicePolicyManager::class.java)
-        val admin = ComponentName(this, LauncherDeviceAdminReceiver::class.java)
+        DeviceLockManager.applyBaseline(this)
+
+        if (!DeviceLockManager.isDeviceOwner(this)) return
+
+        val dpm = getSystemService(DevicePolicyManager::class.java) ?: return
+        val admin = DeviceLockManager.adminComponent(this)
 
         try {
-            // Whitelist for LockTask (removes “app pinned” hint once DO)
-            dpm.setLockTaskPackages(admin, arrayOf(packageName))
-
             // Persist as default HOME across reboots
             val filter = IntentFilter(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
@@ -26,8 +28,8 @@ class App : Application() {
                 admin, filter,
                 ComponentName(this, MainActivity::class.java)
             )
-        } catch (_: Throwable) {
-            // Not device owner yet — safe to ignore
+        } catch (t: Throwable) {
+            Log.e("App", "Failed to set persistent preferred HOME activity", t)
         }
     }
 }
